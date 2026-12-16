@@ -1,6 +1,6 @@
 # Tips from an OLD assembler programmer, who started with punch cards on a 1401
 
-These days, I code, test, and run mostly 360-compatible code on the z390 emulator. (I also use the SPFlite editor, which looks like good old ISPF on real systems.) This is code I often use, and like.
+These days, I code, test, and run mostly 360-compatible code on the z390  (https://z390.org)  emulator. (I also use the SPFlite editor, which looks like good old ISPF on real systems.) This is code I wrote, often use, and like.
 
 There are two files. Each one is a complete program start, with all the macros and the ERR routine right in the source, because I like to keep the stuff I use visible where I'm using it.
 
