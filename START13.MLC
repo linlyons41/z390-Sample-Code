@@ -1,0 +1,308 @@
+* ==========================================================
+* START13.MLC - PROGRAM START USING R13 AS BOTH BASE AND
+* SAVEAREA.  SEE README.MD.                     -LIN LYONS
+*
+* CHANGE ASDF TO YOUR PROGRAM NAME.  IT'S IN SEVERAL PLACES.
+* LINES MARKED "CHECK ME" WERE FILLED IN TO MAKE THE FILE
+* ASSEMBLE ON ITS OWN.  CHANGE THEM TO SUIT.
+* ==========================================================
+         MACRO
+&LBL     $$LA  &REG,&FLD           (R4) BECOMES 0(R4)
+         AIF   ('&FLD'(1,1) NE '(').A
+&LBL     LA    &REG,0&FLD
+         MEXIT
+.A       ANOP
+&LBL     LA    &REG,&FLD
+         MEND
+* ---------------------------------
+         MACRO
+&LABEL   REVB  &COND,&TO
+         LCLC  &C,&B
+         LCLA  &LEN
+         AIF   ('&COND' NE 'B').ADDREM
+&LABEL   NOP   &TO
+         MEXIT
+.ADDREM  ANOP
+&LEN     SETA  K'&COND
+         AIF   ('&COND'(2,1) NE 'N').ADD
+&B       SETC  '&COND'(3,&LEN-2)
+         AGO   .DOIT
+.ADD     ANOP
+&B       SETC  '&COND'(2,&LEN-1)
+&B       SETC  'N&B'
+.DOIT    ANOP
+&LABEL   B&B    &TO
+         MEND
+* ---------------------------------
+         MACRO
+&LBL     ERR   &BC,&MSG
+         LCLC  &L
+         LCLA  &N
+         GBLA  &ERR#
+&ERR#    SETA  1+&ERR#
+&N       SETA  K'&MSG-3
+&L       SETC  'SYS&SYSNDX'
+&LBL     REVB  &BC,&L.Z
+         BAL   R14,ERR
+         DC    AL1(&ERR#,&N),C&MSG
+&L.Z     DS    0H
+         MEND
+* ---------------------------------
+         MACRO
+&LBL     CLEAR  &FROM,&TO,&C=,&X=
+&LBL     $$LA  14,&FROM
+         $$LA  15,&TO
+         LA    0,1(14)
+         LR    1,15
+         SR    1,0
+         BNM   *+8
+         EX    0,*
+         SR    15,15
+         AIF   (T'&C NE 'O').C
+         AIF   (T'&X NE 'O').X
+         MNOTE 12,'EITHER C= OR X= IS NEEDED'
+         MEXIT
+.C       MVI   0(14),C&C
+         ICM   15,8,=C&C
+         AGO   .MVCL
+.X       MVI   0(14),X&X
+         ICM   15,8,=X&X
+.MVCL    MVCL  0,14
+         MEND
+* ---------------------------------
+         MACRO
+&LBL     SAY   ,
+&LBL     SP    SAY#,P1             Q. STOP YET?
+         BNZ   *+8                    NOPE.
+         EX    0,*                    YEP.
+         MEND
+* ---------------------------------
+*
+*
+ASDF     START 0                   REMEMBER TO CHANGE ASDF
+         USING *,13
+         YREGS
+         B     BEGIN-ASDF(15)
+         DC    17F'0'
+IDMSG    DC    C'ASDF     V01.01A ASM &SYSDATE &SYSTIME'
+LIDMSG   EQU   *-IDMSG
+MVCPARM  MVC   PARM(0),2(1)
+BEGIN    STM   14,12,12(13)
+         ST    15,8(13)
+         ST    13,4(15)
+         LA    13,0(15)
+         L     1,0(1)
+         LH    14,0(1)
+         LTR   14,14
+         BZ    *+10
+         BCTR  14,0
+         EX    14,MVCPARM
+*
+         LA    R2,SYSPRINT
+         BAL   R9,OPENSYSP
+         LA    R2,SYSIN
+         BAL   R9,OPENI
+*
+         B     PARMLOOP
+* ------------------------------------
+         PUSH  PRINT
+         PRINT NOGEN
+         USING IHADCB,2
+OPENMSG  DC    C'........ OPENED FOR OUTPUT, RECFM=   LRECL=..... '
+OPENSYSP MVC   OPENMSG(8),DCBDDNAM
+         OPEN  ((2),OUTPUT)
+         MVC   LINE(LIDMSG),IDMSG
+         PUT   SYSPRINT,LINE-1
+         MVC   LINE,LINE-1
+         B     OPENM
+OPENO    MVC   OPENMSG(8),DCBDDNAM
+         MVC   OPENMSG+20(3),=C'OUT'
+         OPEN  ((2),OUTPUT)
+         B     OPENM
+OPENI    MVC   OPENMSG(8),DCBDDNAM
+         MVC   OPENMSG+20(3),=C' IN'
+         OPEN  ((2),INPUT)
+OPENM    UNPK  OPENMSG+34(3),DCBRECFM(2)
+         TR    OPENMSG+34(2),HEX-240
+         MVI   OPENMSG+36,C' '
+         LH    R0,DCBLRECL
+         CVD   R0,16(13)
+         OI    23(13),X'0F'
+         UNPK  OPENMSG+43(5),21(3,13)
+NOTSYSP  MVC   LINE(L'OPENMSG),OPENMSG
+         BAL   R10,PUTLINE
+         BR    R9
+         DROP  2
+         POP   PRINT
+* ------------------------------------
+PUTLINE  PUT   SYSPRINT,LINE-1
+         MVC   LINE,LINE-1
+         BR    R10
+* ---------------------------------------------------------
+* THE SAY ROUTINE IS USED WHEN PROCESSING A LARGE FILE,
+* AND SOME RECORD, WAY DOWN, CAUSES AN ABEND.
+* PUT 'SAY' SEVERAL PLACES IN RECORD PROCESSING.
+* WHEN THE PROGRAM ABENDS,   SAY=  IN THE DUMP SHOWS
+* HOW MANY SAY  MACROS HAVE BEEN DONE  (NEGATIVE # IS EXPECTED)
+* CODE  SAY= THAT NUMBER IN THE PARM FOR THE NEXT RUN
+* AND SET BREAK POINTS TO SEE WHAT'S GOING ON BEFORE IT ABENDED,
+* THEN CONTINUE.
+* ---------------------------------------------------------
+PARMLOOP DS    0H                                           CHECK ME
+         CLC   =C'SAY=',PARM       SET UP SAY=### TO ABEND
+         BNE   NOTSAY              NO
+         MVC   PARM,PARM+4         YES, ERASE  SAY=  (READS 4 PAST
+*                                  PARM LENGTH HARMLESS,
+*                                  REAL PARMS NEVER GET NEAR 100)
+         CLI   PARM,C'0'                Q. NUMERIC?
+         ERR   BL,'SAY= NOT NUMERIC'       NO, NAUGHTY, NAUGHTY
+         LA    R1,PARM             POINT TO #
+         LA    R1,1(R1)            BUMP
+         CLI   0(R1),C'0'          Q. ANOTHER #
+         BNL   *-8                    YES,LOOP
+         LR    R14,R1                 NO, SAVE ADDR
+         S     R14,=A(PARM+1)             CALC LENGTH-1
+         EX    R14,SAYPACK                PACK
+         MVC   PARM,1(R1)          MOVE NEXT PARM UP
+         B     PARMLOOP            AND LOOP TO START OF PARM ANAL
+SAYPACK  PACK  SAY#,PARM(0)        PACK STOP #
+         DC    C'SAY='
+SAY#     DC    PL8'0'
+NOTSAY   ERR   B,' JUST A MSG'     TO SHOW ERR/MSG ROUTINE
+**       ERR   B,'OKAY, ABEND U001'
+*
+* ---------------------------------------------------------
+* THE FIRST PART OF YOUR PROGRAM GOES HERE.  THIS IS THE SET-UP
+* SECTION.  DO THIS WELL, AND PROCESSING IS EASIER.
+*
+*        SAY   ,  CAN GO BOTH HERE AND ALSO IN NORMAL PROCESSING.
+* ---------------------------------------------------------
+*
+ZZ       DS    0H                  END OF SYSIN (EODAD=ZZ)
+*
+* ---------------------------------------------------------
+* AND THEN THE MEAT OF THE PROGRAM.
+*
+* IF USED,  SAY  CAN GO INTO ROUTINES THAT SEEM QUESTIONABLE.
+* ---------------------------------------------------------
+*
+Z        DS    0H                  END OF PROGRAM          CHECK ME
+         CLOSE (SYSPRINT,,SYSIN)
+         L     13,4(13)            CALLER'S SAVEAREA
+         LM    14,12,12(13)
+         SR    15,15               RC=0
+         BR    14
+*
+* ==========================================================
+*
+*        ERR   BNE,'MESSAGE' = SHOW LOCATION, MSG, SYSIN, AND ABEND
+*        ERR   BNE,' MESSAGE'   MSG AND RETURN
+*        ERR   B,'='    GENERATE A "=" MISSING ERROR MSG
+*
+* =========================================================
+ERRCOMMA DC    AL1(0,L'ERRCOMMC-1)
+ERRCOMMC DC    C'ERROR, " " NOT FOUND IN='
+ERRMVC   MVC   LINE+16(0),2(R14)
+ERRMSG   DC    C'ERR #04 AT '
+         DC    2F'0'
+ERR      LA    R1,0(R14)
+         ST    R1,ERR-4
+         LR    R0,R1
+         SH    R0,=H'8'
+         S     R0,=A(ASDF)         OFFSET FROM PROGRAM START
+         ST    R0,ERR-8
+*
+*        CLC   =X'006B',0(R14)  EXPECTED COMMA MISSING
+*        BNE   *+8
+         CLI   1(R14),0
+         BNE   *+20
+         MVC   ERRCOMMC+8(1),2(R14)
+         MVC   ERRCOMMA(1),0(R14)
+         LA    R14,ERRCOMMA
+*
+         MVC   LINE,LINE-1         BOTH ERROR MSG,
+         SR    R15,R15             AND GENERAL MSG ROUTINE.
+         IC    R15,0(R14)
+         CVD   R15,16(R13)
+         OI    23(R13),X'0F'
+         UNPK  ERRMSG+4(3),22(2,R13)
+**       MVI   ERRMSG+4,C' '
+*
+         IC    R15,1(R14)          IF THE FIRST CHAR = BLANK, CC
+         EX    R15,ERRMVC         THEN IT'S GENERAL MSG,
+*        MVC   LINE(7),=C'ERR AT '
+         MVC   LINE(10),ERRMSG
+* --------------------------------------------------------------
+         UNPK  LINE+11(5),ERR-6(3)
+         TR    LINE+11(4),HEX-240
+         MVI   LINE+15,C' '
+*
+         CLI   2(R14),C' '         Q. DO WE ABEND
+         BNE   *+10                   NO.
+         MVC   LINE(3),=C'MSG'        YES, INDICATE MSG, NOT ERR
+*
+         LA    R1,LINE+19(R15)        YES CALC END OF MSG LOC
+         MVC   0(6,R1),=C'SYSIN='
+*
+         CLI   CARD,C' '
+         BNL   ERRNOTX0
+         MVC   0(2,R1),=C'X"'
+         UNPK  2(15,R1),CARD(8)
+         TR    2(15,R1),HEX-240
+         MVI   16(R1),C'"'
+         B     ERRNOTX0+6
+*
+ERRNOTX0 MVC   6(32,R1),CARD              AND MOVE CARD DATA.
+*
+         PUT   SYSPRINT,LINE-1
+         MVC   LINE,LINE-1
+* ----------------------------------------
+         L     R14,ERR-4
+         CLI   2(R14),C' '
+         BNE   ERRABEND
+* ----------------------------------------
+* THIS IS SLICK.  TO NOT ABEND, BACK UP TO THE CONDITIONAL BRANCH
+* AROUND THE CALL AND EXECUTE IT AS AN UNCONDITIONAL BRANCH.
+* THE NOP IS THERE ONLY BECAUSE IT ALLOWS ME TO DO THIS.
+* NOT NEEDED AT ALL OTHERWISE.
+* ----------------------------------------
+         SH    R14,=H'8'
+         LA    R15,240             X'F0' = MASK 15, UNCONDITIONAL
+         EX    R15,0(R14)
+ERRABEND ABEND 1
+* ==========================================================
+*
+* ==========================================================
+* CAVEAT: IN REAL PROGRAMS THESE ARE NOT TOGETHER.  EACH ONE
+* GOES WITH ITS OWN KIND - DCBS WITH DCBS, LINE AND CARD IN
+* MAINLINE OR IN THE GETMAIN, HEX WITH THE OTHER SHORT
+* HANDY CONSTANTS.  THEY ARE ALL HERE SO THIS FILE ASSEMBLES.
+* HERE, LINE AND CARD ARE IN MAINLINE (NO GETMAIN).
+* ==========================================================
+*
+         PUSH  PRINT
+         PRINT NOGEN              NOBODY NEEDS TO SEE A DCB EXPAND
+SYSPRINT DCB   DSORG=PS,MACRF=PM,DDNAME=SYSPRINT,RECFM=FT,LRECL=133
+SYSIN   DCB   DSORG=PS,MACRF=GM,DDNAME=SYSIN,RECFM=FT,LRECL=80,EODAD=ZZ
+         POP   PRINT
+*
+DW       DS    2D
+         DC    C' '               LINE-1: BLANK. ASA CC IF EVER FBA
+LINE     DC    CL132' '
+PARM     DC    CL100' '
+CARD     DC    CL80' '
+*
+HEX      DC    C'0123456789ABCDEF'
+P0       DC    P'0'
+P1       DC    P'1'
+*        RC, H1 ...               ADD YOUR OTHER HANDY ONES HERE
+*
+* ----------------------------------------------------------
+* @@ - ROUND THE PROGRAM UP TO A 4K BOUNDARY.  KEEP IT LAST.
+* ----------------------------------------------------------
+         LTORG
+@@PAD#0  EQU   *-ASDF+4095
+@@PAD#1  EQU   @@PAD#0/(4096)
+@@PAD#2  EQU   (@@PAD#1*4096)
+         ORG   ASDF+@@PAD#2
+         END   ASDF
